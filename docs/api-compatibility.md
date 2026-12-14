@@ -25,7 +25,11 @@ Subclass table URLs such as `cmdb_ci_server` or `cmdb_ci_linux_server` resolve t
 
 ## Query Limitations
 
-Phase 1 supports `sysparm_query` with field equality, `LIKE`, and `^` (AND). Complex operators and dot-walking are deferred to Phase 2.
+`sysparm_query` supports field equality, `!=`, `LIKE`, `IN`, `NOTIN`, `ISEMPTY`, `ISNOTEMPTY`, the comparison operators `>`, `>=`, `<`, `<=`, `^` (AND), `^OR`, and `ORDERBY`/`ORDERBYDESC`. Dot-walking is deferred to Phase 2.
+
+Date/time fields accept `YYYY-MM-DD HH:MM:SS`, ISO-8601, or `javascript:gs.dateGenerate('YYYY-MM-DD','HH:MM:SS')`. All values are interpreted as **UTC** (OpenFlake has no per-user timezone). Other `javascript:` expressions (for example `gs.getUserName()`) are not evaluated.
+
+Records returned by `/api/now/table/*` format date/time fields as `YYYY-MM-DD HH:MM:SS` in UTC, matching ServiceNow.
 
 ## Audit fields
 

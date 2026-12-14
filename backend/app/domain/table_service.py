@@ -1,5 +1,7 @@
 import json
 from collections.abc import Sequence
+from contextvars import ContextVar
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import delete as sa_delete
@@ -48,6 +50,20 @@ _POLYMORPHIC_CHILD_MODELS: dict[str, Any] = {
 }
 
 
+# When set (by the ServiceNow-compatible `/api/now/table` router), datetimes are
+# serialized as ServiceNow does -- `YYYY-MM-DD HH:MM:SS` in UTC -- instead of ISO-8601.
+# Clients such as the servicenow.itsm EDA `records` source parse this exact format.
+snow_timestamps: ContextVar[bool] = ContextVar("snow_timestamps", default=False)
+
+
+def _format_datetime(val: Any) -> str:
+    if snow_timestamps.get() and isinstance(val, datetime):
+        if val.tzinfo is not None:
+            val = val.astimezone(UTC)
+        return str(val.strftime("%Y-%m-%d %H:%M:%S"))
+    return str(val.isoformat())
+
+
 def _apply_conditions(query, model, conditions: list[QueryCondition]):
     return apply_condition_groups(query, model, conditions)
 
@@ -74,7 +90,7 @@ def _model_to_dict(record: Any, table: str, exclude_links: bool = True) -> dict[
         if val is None:
             data[col.name] = ""
         elif hasattr(val, "isoformat"):
-            data[col.name] = val.isoformat()
+            data[col.name] = _format_datetime(val)
         elif isinstance(val, bool):
             data[col.name] = "true" if val else "false"
         elif isinstance(val, dict | list):

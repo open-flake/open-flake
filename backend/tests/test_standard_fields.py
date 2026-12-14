@@ -147,3 +147,17 @@ async def test_attach_activity_change_display_values_skips_non_reference_table()
 
     db.execute.assert_not_called()
     assert "old_display_value" not in activity[0]["changes"][0]
+
+
+def test_snow_timestamps_format_is_opt_in():
+    from datetime import UTC, datetime
+
+    from app.domain.table_service import _format_datetime, snow_timestamps
+
+    value = datetime(2026, 12, 9, 14, 3, 22, 123456, tzinfo=UTC)
+    assert _format_datetime(value) == value.isoformat()
+    token = snow_timestamps.set(True)
+    try:
+        assert _format_datetime(value) == "2026-12-09 14:03:22"
+    finally:
+        snow_timestamps.reset(token)

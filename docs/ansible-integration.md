@@ -47,6 +47,33 @@ API key and OAuth requests inherit the permissions of the associated user. To se
 
 Full permission model: [RBAC](rbac.md).
 
+## Event-Driven Ansible
+
+The `servicenow.itsm.records` event source polls a table for new and updated records. Because OpenFlake has no per-user timezone or `glide.sys.default.tz` property, set `remote_servicenow_timezone: UTC` so the plugin skips its timezone lookup:
+
+```yaml
+- name: Watch OpenFlake incidents
+  hosts: localhost
+  sources:
+    - servicenow.itsm.records:
+        instance:
+          host: http://localhost:8000
+          username: admin
+          password: admin
+        table: incident
+        interval: 10
+        remote_servicenow_timezone: UTC
+        timezone: UTC
+  rules:
+    - name: Incident created or updated
+      condition: event.sys_id is defined
+      action:
+        debug:
+          msg: "{{ event.number }} changed"
+```
+
+Timestamps are compared in UTC at one-second precision.
+
 ## Example playbooks
 
 Ready-to-run examples live in [`ansible-examples/`](ansible-examples/):
@@ -55,6 +82,7 @@ Ready-to-run examples live in [`ansible-examples/`](ansible-examples/):
 - `configuration_item.yml` — CMDB CI operations
 - `attachment_upload.yml` — file attachment upload
 - `sys_user_lookup.yml` — user lookup
+- `records_rulebook.yml` — Event-Driven Ansible rulebook watching incidents, problems and catalog records
 
 ## See also
 

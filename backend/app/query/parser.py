@@ -1,6 +1,8 @@
+import re
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 
-from sqlalchemy import and_, or_
+from sqlalchemy import DateTime, and_, or_
 
 
 @dataclass
@@ -31,6 +33,8 @@ class ParsedQuery:
 DEFAULT_ORDER_BY = [OrderByClause(field="sys_updated_on", direction="desc")]
 
 _OPERATORS = (
+    ">=",
+    "<=",
     "ISNOTEMPTY",
     "ISEMPTY",
     "NOTIN",
@@ -38,13 +42,56 @@ _OPERATORS = (
     "LIKE",
     "!=",
     "IN",
+    ">",
+    "<",
     "=",
 )
+
+_COMPARISON_OPERATORS = {">", ">=", "<", "<="}
+
+# ServiceNow clients (e.g. the servicenow.itsm EDA `records` source) send
+# `javascript:gs.dateGenerate('YYYY-MM-DD','HH:MM:SS')` for date filters.
+_DATE_GENERATE_RE = re.compile(
+    r"^javascript:gs\.dateGenerate\(\s*'(\d{4}-\d{2}-\d{2})'\s*,\s*'(\d{2}:\d{2}:\d{2})'\s*\)$"
+)
+
+
+def parse_datetime_value(value: str) -> datetime | None:
+    """Parse a datetime filter value, treating naive values as UTC.
+
+    Accepts ``javascript:gs.dateGenerate('D','T')``, ``YYYY-MM-DD HH:MM:SS`` and
+    ISO-8601 strings. Returns ``None`` when the value is not a recognizable datetime.
+    """
+    value = value.strip()
+    match = _DATE_GENERATE_RE.match(value)
+    if match:
+        value = f"{match.group(1)} {match.group(2)}"
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 def condition_clause(col, cond: QueryCondition):
     """Build a SQLAlchemy clause for a single QueryCondition."""
+    is_datetime = isinstance(getattr(col, "type", None), DateTime)
+    if cond.operator in _COMPARISON_OPERATORS:
+        compare_to = parse_datetime_value(cond.value) if is_datetime else cond.value
+        if compare_to is None:
+            return None
+        if cond.operator == ">":
+            return col > compare_to
+        if cond.operator == ">=":
+            return col >= compare_to
+        if cond.operator == "<":
+            return col < compare_to
+        return col <= compare_to
     if cond.operator == "=":
+        if is_datetime:
+            parsed = parse_datetime_value(cond.value)
+            if parsed is not None:
+                return col == parsed
         return col == cond.value
     if cond.operator == "!=":
         return col != cond.value
@@ -171,8 +218,8 @@ def parse_sysparm_query(query: str | None) -> ParsedQuery:
     Supports:
     - AND via ``^``
     - OR via ``^OR``
-    - Operators: ``=``, ``!=``, ``LIKE``, ``IN``, ``NOTIN``/``NOT IN``,
-      ``ISEMPTY``, ``ISNOTEMPTY``
+    - Operators: ``=``, ``!=``, ``>``, ``>=``, ``<``, ``<=``, ``LIKE``, ``IN``,
+      ``NOTIN``/``NOT IN``, ``ISEMPTY``, ``ISNOTEMPTY``
     - Sort via ``ORDERBY<field>`` / ``ORDERBYDESC<field>`` (returned in
       ``ParsedQuery.order_by``, in the order they appear in the string)
 

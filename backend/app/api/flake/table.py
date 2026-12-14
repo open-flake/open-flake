@@ -12,11 +12,24 @@ from app.domain.table_service import (
     delete_record,
     get_record_by_sys_id,
     list_records,
+    snow_timestamps,
     update_record,
 )
 from app.query.parser import OrderByClause, QueryCondition, parse_sysparm_query, resolve_order_by
 
-router = APIRouter(prefix="/api/flake/table", tags=["table-api"])
+
+async def _use_snow_timestamps() -> None:
+    """Serialize datetimes as ServiceNow does (`YYYY-MM-DD HH:MM:SS`, UTC) for this router.
+
+    Must stay `async def`: sync dependencies run in a threadpool with a copied context,
+    so the ContextVar would not be visible to the endpoint.
+    """
+    snow_timestamps.set(True)
+
+
+router = APIRouter(
+    prefix="/api/flake/table", tags=["table-api"], dependencies=[Depends(_use_snow_timestamps)]
+)
 
 
 def _resolve_table(table: str) -> tuple[str, str | None]:
