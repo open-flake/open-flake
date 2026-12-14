@@ -1,0 +1,93 @@
+---
+# Event-Driven Ansible example: react to new/updated OpenFlake records.
+#
+# Prerequisites: ansible-rulebook (+ Java 17), and the servicenow.itsm collection.
+#   ansible-galaxy collection install servicenow.itsm
+#
+# Run:
+#   ansible-rulebook --rulebook records_rulebook.yml -i inventory.yml --verbose
+# where inventory.yml contains `all: {hosts: {localhost: {ansible_connection: local}}}`.
+#
+# Then create or update a record (for example in the UI, or with curl) and watch for
+# one line per change. Each change fires once and is not repeated on the next poll.
+#
+# Notes:
+#   - OpenFlake has no per-user timezone or glide.sys.default.tz property, so
+#     remote_servicenow_timezone must be set to UTC to skip the plugin's timezone lookup.
+#   - Timestamps are compared in UTC at one-second precision.
+- name: Watch OpenFlake ITSM records
+  hosts: all
+  sources:
+    - name: incidents
+      servicenow.itsm.records:
+        instance: &instance
+          host: http://localhost:8000
+          username: admin
+          password: admin
+        table: incident
+        interval: 5
+        remote_servicenow_timezone: UTC
+        timezone: UTC
+
+    - name: problems
+      servicenow.itsm.records:
+        instance: *instance
+        table: problem
+        interval: 5
+        remote_servicenow_timezone: UTC
+        timezone: UTC
+
+    - name: catalog_requests
+      servicenow.itsm.records:
+        instance: *instance
+        table: sc_request
+        interval: 5
+        remote_servicenow_timezone: UTC
+        timezone: UTC
+
+    - name: catalog_items
+      servicenow.itsm.records:
+        instance: *instance
+        table: sc_req_item
+        interval: 5
+        remote_servicenow_timezone: UTC
+        timezone: UTC
+
+    - name: catalog_tasks
+      servicenow.itsm.records:
+        instance: *instance
+        table: sc_task
+        interval: 5
+        remote_servicenow_timezone: UTC
+        timezone: UTC
+
+  rules:
+    - name: Incident created or updated
+      condition: event.meta.source.name == "incidents"
+      action:
+        debug:
+          msg: "[INCIDENT] {{ event.number }} | {{ event.short_description }} | state={{ event.state }} priority={{ event.priority }} | updated={{ event.sys_updated_on }}"
+
+    - name: Problem created or updated
+      condition: event.meta.source.name == "problems"
+      action:
+        debug:
+          msg: "[PROBLEM] {{ event.number }} | {{ event.short_description }} | state={{ event.state }} priority={{ event.priority }} | updated={{ event.sys_updated_on }}"
+
+    - name: Catalog request created or updated
+      condition: event.meta.source.name == "catalog_requests"
+      action:
+        debug:
+          msg: "[CATALOG REQUEST] {{ event.number }} | {{ event.short_description }} | state={{ event.state }} requested_for={{ event.requested_for_display_value | default('-') }} | updated={{ event.sys_updated_on }}"
+
+    - name: Catalog item created or updated
+      condition: event.meta.source.name == "catalog_items"
+      action:
+        debug:
+          msg: "[CATALOG ITEM] {{ event.number }} | {{ event.cat_item_display_value | default('-') }} | request={{ event.request_display_value | default('-') }} | state={{ event.state }} | updated={{ event.sys_updated_on }}"
+
+    - name: Catalog task created or updated
+      condition: event.meta.source.name == "catalog_tasks"
+      action:
+        debug:
+          msg: "[CATALOG TASK] {{ event.number }} | {{ event.short_description }} | item={{ event.request_item_display_value | default('-') }} | state={{ event.state }} | updated={{ event.sys_updated_on }}"

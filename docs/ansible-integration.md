@@ -82,6 +82,7 @@ Ready-to-run examples live in [`ansible-examples/`](ansible-examples/):
 - `configuration_item.yml` — CMDB CI operations
 - `attachment_upload.yml` — file attachment upload
 - `sys_user_lookup.yml` — user lookup
+- `records_rulebook.yml` — Event-Driven Ansible rulebook watching incidents, problems and catalog records
 
 ## See also
 
