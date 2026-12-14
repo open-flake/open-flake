@@ -1,8 +1,12 @@
+from datetime import UTC, datetime
+
 from app.models import Incident
 from app.query.parser import (
     DEFAULT_ORDER_BY,
     OrderByClause,
+    apply_condition_groups,
     apply_order_by,
+    parse_datetime_value,
     parse_sysparm_query,
     resolve_order_by,
 )
@@ -179,3 +183,45 @@ def test_apply_order_by_skips_unknown_field():
     )
     # Unknown field is dropped, leaving no ORDER BY clause at all (not the default).
     assert "ORDER BY" not in str(query)
+
+
+def test_parse_comparison_operators():
+    for op in (">", ">=", "<", "<="):
+        conditions = parse_sysparm_query(f"priority{op}2").conditions
+        assert len(conditions) == 1
+        assert conditions[0].field == "priority"
+        assert conditions[0].operator == op
+        assert conditions[0].value == "2"
+
+
+def test_parse_eda_records_query():
+    parsed = parse_sysparm_query(
+        "state=1^ORDERBYsys_updated_on"
+        "^sys_updated_on>=javascript:gs.dateGenerate('2026-12-09', '14:03:22')"
+    )
+    assert [c.field for c in parsed.conditions] == ["state", "sys_updated_on"]
+    assert parsed.conditions[1].operator == ">="
+    assert parsed.order_by == [OrderByClause(field="sys_updated_on", direction="asc")]
+
+
+def test_parse_datetime_value_formats():
+    expected = datetime(2026, 12, 9, 14, 3, 22, tzinfo=UTC)
+    assert parse_datetime_value("javascript:gs.dateGenerate('2026-12-09','14:03:22')") == expected
+    assert parse_datetime_value("2026-12-09 14:03:22") == expected
+    assert parse_datetime_value("2026-12-09T14:03:22+00:00") == expected
+    assert parse_datetime_value("not a date") is None
+
+
+def test_datetime_comparison_compiles_against_incident():
+    conditions = parse_sysparm_query(
+        "sys_updated_on>=javascript:gs.dateGenerate('2026-12-09','14:03:22')"
+    ).conditions
+    query = apply_condition_groups(select(Incident), Incident, conditions)
+    compiled = str(query.compile(compile_kwargs={"literal_binds": False}))
+    assert "incident.sys_updated_on >=" in compiled
+
+
+def test_unparseable_datetime_comparison_is_skipped():
+    conditions = parse_sysparm_query("sys_updated_on>=garbage").conditions
+    query = apply_condition_groups(select(Incident), Incident, conditions)
+    assert "WHERE" not in str(query)
